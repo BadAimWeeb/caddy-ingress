@@ -42,6 +42,8 @@ func (p MatcherPlugin) IngressHandler(input converter.IngressMiddlewareInput) (*
 			} else {
 				match["path"] = caddyconfig.JSON(caddyhttp.MatchPath{pathPattern, pathPattern + "/*"}, nil)
 			}
+		} else if *input.Path.PathType == v1.PathTypeImplementationSpecific && strings.HasSuffix(pathPattern, "/") {
+			match["path"] = caddyconfig.JSON(caddyhttp.MatchPath{pathPattern + "*"}, nil)
 		} else {
 			match["path"] = caddyconfig.JSON(caddyhttp.MatchPath{pathPattern}, nil)
 		}

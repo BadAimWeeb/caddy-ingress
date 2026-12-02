@@ -22,6 +22,8 @@ The Caddy K8s Ingress Controller includes functionality for monitoring `Ingress`
 
 The following annotations use the `caddy.ingress.kubernetes.io/` prefix:
 
+An `ImplementationSpecific` path ending in `/` matches that slash and descendants, but not the path without the trailing slash. Kubernetes `Prefix` paths retain segment-prefix semantics.
+
 | Annotation | Value |
 | --- | --- |
 | `auth-secret` | Same-namespace Secret name containing htpasswd data in `users` or `auth`. APR1, bcrypt and `{SHA}` hashes are accepted. Basic Authorization is removed before proxying. Missing or invalid credentials fail closed. |

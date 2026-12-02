@@ -58,6 +58,12 @@ func TestPathMatcherConvertToCaddyConfig(t *testing.T) {
 			pathType:     pathType(networkingv1.PathTypeImplementationSpecific),
 			expectedPath: `["/foo"]`,
 		},
+		{
+			name:         "implementation specific trailing slash matches descendants only",
+			path:         "/api/",
+			pathType:     pathType(networkingv1.PathTypeImplementationSpecific),
+			expectedPath: `["/api/*"]`,
+		},
 	}
 
 	for _, test := range tests {
