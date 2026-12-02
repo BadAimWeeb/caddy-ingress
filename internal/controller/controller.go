@@ -239,10 +239,16 @@ func (c *CaddyController) processNextItem() bool {
 		return true
 	}
 
-	_, added := action.(SecretAddedAction)
-	_, updated := action.(SecretUpdatedAction)
-	_, deleted := action.(SecretDeletedAction)
-	err = c.reloadCaddy(added || updated || deleted)
+	force := false
+	switch event := action.(type) {
+	case SecretAddedAction:
+		force = k8s.IsManagedTLSSecret(event.resource, c.resourceStore.Ingresses)
+	case SecretUpdatedAction:
+		force = k8s.IsManagedTLSSecret(event.resource, c.resourceStore.Ingresses)
+	case SecretDeletedAction:
+		force = k8s.IsManagedTLSSecret(event.resource, c.resourceStore.Ingresses)
+	}
+	err = c.reloadCaddy(force)
 	if err != nil {
 		c.logger.Error("could not reload caddy: " + err.Error())
 		return true
@@ -275,7 +281,7 @@ func (c *CaddyController) reloadCaddy(force bool) error {
 		return nil
 	}
 
-	c.logger.Debug("reloading caddy with config", string(j))
+	c.logger.Debug("reloading caddy configuration")
 	err = caddy.Load(j, force)
 	if err != nil {
 		return fmt.Errorf("could not reload caddy config %v", err.Error())

@@ -66,5 +66,5 @@ func (r IngressDeletedAction) handle(c *CaddyController) error {
 
 	// delete all resources from caddy config that are associated with this resource
 	c.resourceStore.PluckIngress(r.resource)
-	return nil
+	return c.watchTLSSecrets()
 }

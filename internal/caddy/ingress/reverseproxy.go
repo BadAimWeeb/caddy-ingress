@@ -9,6 +9,8 @@ import (
 	"github.com/caddyserver/caddy/v2/caddyconfig"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy"
+	"github.com/caddyserver/caddy/v2/modules/caddytls"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 type ReverseProxyPlugin struct{}
@@ -26,21 +28,56 @@ func (p ReverseProxyPlugin) IngressPlugin() converter.PluginInfo {
 func (p ReverseProxyPlugin) IngressHandler(input converter.IngressMiddlewareInput) (*caddyhttp.Route, error) {
 	path := input.Path
 	ing := input.Ingress
-	backendProtocol := strings.ToLower(getAnnotation(ing, backendProtocol))
+	protocol := strings.ToLower(getAnnotation(ing, backendProtocol))
+	if protocol != "" && protocol != "http" && protocol != "https" {
+		return nil, fmt.Errorf("invalid backend protocol %q", protocol)
+	}
 	trustedProxiesAnnotation := strings.ToLower(getAnnotation(ing, trustedProxies))
 
 	// TODO :-
 	// when setting the upstream url we should bypass kube-dns and get the ip address of
 	// the pod for the deployment we are proxying to so that we can proxy to that ip address port.
 	// this is good for session affinity and increases performance.
-	clusterHostName := fmt.Sprintf("%v.%v.svc.cluster.local:%d", path.Backend.Service.Name, ing.Namespace, path.Backend.Service.Port.Number)
+	service := path.Backend.Service
+	if service == nil {
+		return nil, fmt.Errorf("reverse proxy requires a service backend")
+	}
+	if service.Port.Name != "" || service.Port.Number < 1 || service.Port.Number > 65535 {
+		return nil, fmt.Errorf("service %q requires a numeric port between 1 and 65535; named ports cannot be resolved", service.Name)
+	}
+	clusterHostName := fmt.Sprintf("%v.%v.svc.cluster.local:%d", service.Name, ing.Namespace, service.Port.Number)
 
 	transport := &reverseproxy.HTTPTransport{}
-
-	if backendProtocol == "https" {
-		transport.TLS = &reverseproxy.TLSConfig{
-			InsecureSkipVerify: getAnnotationBool(ing, insecureSkipVerify, true),
+	serverName, hasServerName := ing.Annotations[annotationPrefix+"/backend-tls-server-name"]
+	caFile, hasCAFile := ing.Annotations[annotationPrefix+"/backend-tls-ca-file"]
+	skipVerify, hasSkipVerify := ing.Annotations[annotationPrefix+"/"+insecureSkipVerify]
+	if protocol != "https" && (hasServerName || hasCAFile || hasSkipVerify) {
+		return nil, fmt.Errorf("backend TLS annotations require backend-protocol https")
+	}
+	if protocol == "https" {
+		tlsConfig := &reverseproxy.TLSConfig{}
+		if hasSkipVerify {
+			switch skipVerify {
+			case "true":
+				tlsConfig.InsecureSkipVerify = true
+			case "false":
+			default:
+				return nil, fmt.Errorf("invalid insecure-skip-verify value %q: expected true or false", skipVerify)
+			}
 		}
+		if hasServerName {
+			if errs := validation.IsDNS1123Subdomain(serverName); len(errs) != 0 {
+				return nil, fmt.Errorf("invalid backend-tls-server-name %q: %s", serverName, strings.Join(errs, ", "))
+			}
+			tlsConfig.ServerName = serverName
+		}
+		if hasCAFile {
+			if strings.TrimSpace(caFile) == "" {
+				return nil, fmt.Errorf("backend-tls-ca-file must not be empty")
+			}
+			tlsConfig.CARaw = caddyconfig.JSONModuleObject(caddytls.FileCAPool{TrustedCACertPEMFiles: []string{caFile}}, "provider", "file", nil)
+		}
+		transport.TLS = tlsConfig
 	}
 
 	var err error

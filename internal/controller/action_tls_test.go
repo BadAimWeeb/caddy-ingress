@@ -17,6 +17,7 @@ import (
 	"github.com/caddyserver/caddy/v2"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/workqueue"
 )
@@ -56,7 +57,7 @@ func TestSecretEventsReloadTLS(t *testing.T) {
 	config := map[string]any{"admin": map[string]any{"disabled": true}, "apps": map[string]any{"tls": map[string]any{"certificates": map[string]any{"load_folders": []string{certFolder}}}, "http": map[string]any{"servers": map[string]any{"test": map[string]any{"listen": []string{address}, "automatic_https": map[string]any{"disable": true}, "tls_connection_policies": []any{map[string]any{}}, "routes": []any{map[string]any{"handle": []any{map[string]any{"handler": "static_response", "status_code": 200}}}}}}}}}
 	queue := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Action]())
 	defer queue.ShutDown()
-	c := &CaddyController{logger: zap.NewNop().Sugar(), converter: testConverter{config}, syncQueue: queue}
+	c := &CaddyController{logger: zap.NewNop().Sugar(), converter: testConverter{config}, syncQueue: queue, resourceStore: &store.Store{Ingresses: []*networkingv1.Ingress{{ObjectMeta: metav1.ObjectMeta{Namespace: "test"}, Spec: networkingv1.IngressSpec{TLS: []networkingv1.IngressTLS{{SecretName: "cert"}}}}}}}
 	if err := c.reloadCaddy(false); err != nil {
 		t.Fatal(err)
 	}

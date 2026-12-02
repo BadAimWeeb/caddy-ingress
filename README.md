@@ -18,6 +18,27 @@
 
 The Caddy K8s Ingress Controller includes functionality for monitoring `Ingress` resources on a Kubernetes cluster. It is capable of automatically provisioning and renewing SSL/TLS certificates for all hostnames defined in the ingress resources that it is managing.
 
+## Ingress policies
+
+The following annotations use the `caddy.ingress.kubernetes.io/` prefix:
+
+| Annotation | Value |
+| --- | --- |
+| `auth-secret` | Same-namespace Secret name containing htpasswd data in `users` or `auth`. APR1, bcrypt and `{SHA}` hashes are accepted. Basic Authorization is removed before proxying. Missing or invalid credentials fail closed. |
+| `auth-type` | `basic` (optional when `auth-secret` is set). |
+| `cors-allow-origin` | Comma-separated exact origins, or `*` without credentials. |
+| `cors-allow-methods`, `cors-allow-headers` | Comma-separated methods and headers; `*` headers accepts requested headers. |
+| `cors-allow-credentials`, `cors-max-age` | `true`/`false` and non-negative seconds. |
+| `deny-exact-paths` | JSON array of exact paths denied with 404 for the ingress hosts. |
+| `rewrite-path-regex`, `rewrite-path-replacement` | Paired regex and replacement, applied before `rewrite-add-prefix`. |
+| `rewrite-add-prefix` | Absolute path prefix. Do not combine these rewrites with `rewrite-to` or `rewrite-strip-prefix`. |
+| `security-headers` | JSON map of supported security response headers; `"Server":""` removes the upstream Server header. |
+| `request-body-max-bytes` | Positive byte limit. Unknown-length bodies are limited while read, so bytes can reach the upstream before an oversized stream is rejected. |
+| `compression` | `true` enables zstd and gzip. |
+| `backend-tls-server-name`, `backend-tls-ca-file` | TLS server identity and a CA PEM file mounted into the controller. HTTPS backend verification is enabled by default; `insecure-skip-verify: "true"` explicitly disables it. |
+
+Restrict access to the local Caddy admin endpoint and autosaved configuration: authentication password hashes are present in the generated configuration. Protect controller filesystem access and Secret read permissions.
+
 ## Notes on this fork
 
 - **This ingress controller works with Cloudflare** (as of v0.3.0/1.4.0) to perform DNS-based challenges for auto-generated certificates. A Cloudflare API key with Zone.Zone:Read and Zone.DNS:Edit is needed to use this functionality, along with a private HTTP endpoint that approves a given domain for automatic certificate generation. 

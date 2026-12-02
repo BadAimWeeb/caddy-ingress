@@ -25,49 +25,42 @@ func init() {
 	converter.RegisterPlugin(IngressSortPlugin{})
 }
 
-func getFirstItemFromJSON(data json.RawMessage) string {
-	var arr []string
-	err := json.Unmarshal(data, &arr)
-	if err != nil {
-		return ""
+func routePath(route caddyhttp.Route) (string, bool) {
+	if len(route.MatcherSetsRaw) == 0 {
+		return "", false
 	}
-	return arr[0]
+	var paths []string
+	if json.Unmarshal(route.MatcherSetsRaw[0]["path"], &paths) != nil || len(paths) == 0 {
+		return "", false
+	}
+	path := paths[0]
+	prefix := strings.HasSuffix(path, "*")
+	if len(paths) == 2 && paths[1] == path+"/*" {
+		prefix = true
+	}
+	if prefix {
+		path = strings.TrimSuffix(strings.TrimSuffix(path, "*"), "/")
+	}
+	return path, prefix
 }
 
 func sortRoutes(routes caddyhttp.RouteList) {
 	sort.SliceStable(routes, func(i, j int) bool {
-		iPath := getFirstItemFromJSON(routes[i].MatcherSetsRaw[0]["path"])
-		jPath := getFirstItemFromJSON(routes[j].MatcherSetsRaw[0]["path"])
-		iPrefixed := strings.HasSuffix(iPath, "*")
-		jPrefixed := strings.HasSuffix(jPath, "*")
-
-		// If both same type check by length
-		if iPrefixed == jPrefixed {
-			return len(jPath) < len(iPath)
+		iPath, iPrefix := routePath(routes[i])
+		jPath, jPrefix := routePath(routes[j])
+		if len(iPath) != len(jPath) {
+			return len(iPath) > len(jPath)
 		}
-		// Empty path will be moved last
-		if jPath == "" || iPath == "" {
-			return jPath == ""
-		}
-		// j path is exact so should go first
-		return jPrefixed
+		return !iPrefix && jPrefix
 	})
 }
 
 // GlobalHandler in IngressSortPlugin tries to sort routes to have the less conflict.
 //
-// It only supports basic conflicts for now. It doesn't support multiple matchers in the same route
-// nor multiple path/host in the matcher. It shouldn't be an issue with the ingress.matcher plugin.
-// Sort will prioritize exact paths then prefix paths and finally empty paths.
-// When 2 exacts paths or 2 prefixed paths are on the same host, we choose the longer first.
-func (p IngressSortPlugin) GlobalHandler(config *converter.Config, store *store.Store) error {
-	if !store.ConfigMap.ExperimentalSmartSort {
-		return nil
-	}
-
-	routes := config.GetHTTPServer().Routes
-
-	sortRoutes(routes)
+// Longer paths take precedence; exact paths win ties over prefixes.
+// Routes with equivalent precedence retain their original order.
+func (p IngressSortPlugin) GlobalHandler(config *converter.Config, _ *store.Store) error {
+	sortRoutes(config.GetHTTPServer().Routes)
 	return nil
 }
 

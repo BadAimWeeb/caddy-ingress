@@ -1,6 +1,7 @@
 package store
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/api/networking/v1"
 )
 
@@ -11,6 +12,7 @@ type Store struct {
 	ConfigMap          *ConfigMapOptions
 	ConfigNamespace    string
 	CurrentPod         *PodInfo
+	AuthSecret         func(namespace, name string) (*corev1.Secret, error)
 	DomainNamespaceMap map[string]string `json:"domainNamespaceMap,omitempty"`
 }
 

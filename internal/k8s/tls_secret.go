@@ -11,6 +11,7 @@ type TLSSecretHandlers struct {
 	AddFunc    func(obj *v12.Secret)
 	UpdateFunc func(oldObj, newObj *v12.Secret)
 	DeleteFunc func(obj *v12.Secret)
+	OtherFunc  func(obj *v12.Secret)
 }
 
 type TLSSecretParams struct {
@@ -24,23 +25,43 @@ func WatchTLSSecrets(options TLSSecretParams, funcs TLSSecretHandlers) cache.Sha
 		AddFunc: func(obj any) {
 			secret, ok := obj.(*v12.Secret)
 
-			if ok && secret.Type == v12.SecretTypeTLS {
-				funcs.AddFunc(secret)
+			if ok {
+				if secret.Type == v12.SecretTypeTLS {
+					funcs.AddFunc(secret)
+				} else if funcs.OtherFunc != nil {
+					funcs.OtherFunc(secret)
+				}
 			}
 		},
 		UpdateFunc: func(oldObj, newObj any) {
 			oldSecret, ok1 := oldObj.(*v12.Secret)
 			newSecret, ok2 := newObj.(*v12.Secret)
 
-			if ok1 && ok2 && newSecret.Type == v12.SecretTypeTLS {
-				funcs.UpdateFunc(oldSecret, newSecret)
+			if ok1 && ok2 {
+				if oldSecret.Type == v12.SecretTypeTLS && newSecret.Type != v12.SecretTypeTLS {
+					funcs.DeleteFunc(oldSecret)
+				}
+				if newSecret.Type == v12.SecretTypeTLS {
+					funcs.UpdateFunc(oldSecret, newSecret)
+				}
+				if funcs.OtherFunc != nil {
+					funcs.OtherFunc(newSecret)
+				}
 			}
 		},
 		DeleteFunc: func(obj any) {
 			secret, ok := obj.(*v12.Secret)
-
-			if ok && secret.Type == v12.SecretTypeTLS {
-				funcs.DeleteFunc(secret)
+			if !ok {
+				if tombstone, yes := obj.(cache.DeletedFinalStateUnknown); yes {
+					secret, ok = tombstone.Obj.(*v12.Secret)
+				}
+			}
+			if ok {
+				if secret.Type == v12.SecretTypeTLS {
+					funcs.DeleteFunc(secret)
+				} else if funcs.OtherFunc != nil {
+					funcs.OtherFunc(secret)
+				}
 			}
 		},
 	})

@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 
@@ -163,6 +164,56 @@ func TestMisconfiguredTrustedProxiesConvertToCaddyConfig(t *testing.T) {
 			require.NoError(t, err)
 
 			require.JSONEq(t, string(cfgJSON), "null")
+		})
+	}
+}
+
+func TestReverseProxyBackendTLS(t *testing.T) {
+	const prefix = "caddy.ingress.kubernetes.io/"
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		port        networkingv1.ServiceBackendPort
+		wantTLS     string
+		wantError   string
+	}{
+		{name: "verified by default", annotations: map[string]string{prefix + "backend-protocol": "https"}, port: networkingv1.ServiceBackendPort{Number: 443}, wantTLS: `{}`},
+		{name: "explicit verification", annotations: map[string]string{prefix + "backend-protocol": "https", prefix + "insecure-skip-verify": "false"}, port: networkingv1.ServiceBackendPort{Number: 8443}, wantTLS: `{}`},
+		{name: "explicit insecure opt out", annotations: map[string]string{prefix + "backend-protocol": "https", prefix + "insecure-skip-verify": "true"}, port: networkingv1.ServiceBackendPort{Number: 443}, wantTLS: `{"insecure_skip_verify":true}`},
+		{name: "custom identity and CA", annotations: map[string]string{prefix + "backend-protocol": "https", prefix + "backend-tls-server-name": "backend.example.com", prefix + "backend-tls-ca-file": "/etc/caddy/backend-ca.pem"}, port: networkingv1.ServiceBackendPort{Number: 443}, wantTLS: `{"server_name":"backend.example.com","ca":{"provider":"file","pem_files":["/etc/caddy/backend-ca.pem"]}}`},
+		{name: "invalid opt out", annotations: map[string]string{prefix + "backend-protocol": "https", prefix + "insecure-skip-verify": "yes"}, port: networkingv1.ServiceBackendPort{Number: 443}, wantError: "invalid insecure-skip-verify"},
+		{name: "empty CA", annotations: map[string]string{prefix + "backend-protocol": "https", prefix + "backend-tls-ca-file": ""}, port: networkingv1.ServiceBackendPort{Number: 443}, wantError: "backend-tls-ca-file must not be empty"},
+		{name: "invalid server name", annotations: map[string]string{prefix + "backend-protocol": "https", prefix + "backend-tls-server-name": "{host}"}, port: networkingv1.ServiceBackendPort{Number: 443}, wantError: "invalid backend-tls-server-name"},
+		{name: "TLS annotation without HTTPS", annotations: map[string]string{prefix + "insecure-skip-verify": "true"}, port: networkingv1.ServiceBackendPort{Number: 80}, wantError: "backend TLS annotations require"},
+		{name: "invalid protocol", annotations: map[string]string{prefix + "backend-protocol": "htps"}, port: networkingv1.ServiceBackendPort{Number: 443}, wantError: "invalid backend protocol"},
+		{name: "named port", port: networkingv1.ServiceBackendPort{Name: "https"}, wantError: "named ports cannot be resolved"},
+		{name: "missing port", wantError: "numeric port"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := converter.IngressMiddlewareInput{
+				Ingress: &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Namespace: "namespace", Annotations: tt.annotations}},
+				Path:    networkingv1.HTTPIngressPath{Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{Name: "backend", Port: tt.port}}},
+				Route:   &caddyhttp.Route{},
+			}
+			route, err := (ReverseProxyPlugin{}).IngressHandler(input)
+			if tt.wantError != "" {
+				require.ErrorContains(t, err, tt.wantError)
+				require.Nil(t, route)
+				return
+			}
+			require.NoError(t, err)
+			var handler struct {
+				Transport struct {
+					TLS json.RawMessage `json:"tls"`
+				} `json:"transport"`
+				Upstreams []struct {
+					Dial string `json:"dial"`
+				} `json:"upstreams"`
+			}
+			require.NoError(t, json.Unmarshal(route.HandlersRaw[0], &handler))
+			require.Equal(t, "backend.namespace.svc.cluster.local:"+fmt.Sprint(tt.port.Number), handler.Upstreams[0].Dial)
+			require.JSONEq(t, tt.wantTLS, string(handler.Transport.TLS))
 		})
 	}
 }
