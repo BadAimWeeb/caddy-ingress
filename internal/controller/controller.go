@@ -239,7 +239,10 @@ func (c *CaddyController) processNextItem() bool {
 		return true
 	}
 
-	err = c.reloadCaddy()
+	_, added := action.(SecretAddedAction)
+	_, updated := action.(SecretUpdatedAction)
+	_, deleted := action.(SecretDeletedAction)
+	err = c.reloadCaddy(added || updated || deleted)
 	if err != nil {
 		c.logger.Error("could not reload caddy: " + err.Error())
 		return true
@@ -256,7 +259,7 @@ func (c *CaddyController) handleErr(err error, action any) {
 }
 
 // reloadCaddy generate a caddy config from controller's store
-func (c *CaddyController) reloadCaddy() error {
+func (c *CaddyController) reloadCaddy(force bool) error {
 	config, err := c.converter.ConvertToCaddyConfig(c.resourceStore)
 	if err != nil {
 		return err
@@ -267,13 +270,13 @@ func (c *CaddyController) reloadCaddy() error {
 		return err
 	}
 
-	if bytes.Equal(c.lastAppliedConfig, j) {
+	if !force && bytes.Equal(c.lastAppliedConfig, j) {
 		c.logger.Debug("caddy config did not change, skipping reload")
 		return nil
 	}
 
 	c.logger.Debug("reloading caddy with config", string(j))
-	err = caddy.Load(j, false)
+	err = caddy.Load(j, force)
 	if err != nil {
 		return fmt.Errorf("could not reload caddy config %v", err.Error())
 	}

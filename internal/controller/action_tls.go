@@ -61,9 +61,11 @@ func (c *CaddyController) onSecretUpdated(old *apiv1.Secret, new *apiv1.Secret) 
 
 // onSecretDeleted is run when a TLS secret resource is deleted from the cluster.
 func (c *CaddyController) onSecretDeleted(obj *apiv1.Secret) {
-	c.syncQueue.Add(SecretDeletedAction{
-		resource: obj,
-	})
+	if k8s.IsManagedTLSSecret(obj, c.resourceStore.Ingresses) {
+		c.syncQueue.Add(SecretDeletedAction{
+			resource: obj,
+		})
+	}
 }
 
 // writeFile writes a secret to a .pem file on disk.
